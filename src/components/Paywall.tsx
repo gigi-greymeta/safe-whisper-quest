@@ -10,6 +10,7 @@ import { useTier, setTier, TEST_UNLOCK_ALL, SHOW_TEST_NOTICE } from "@/hooks/use
 import {
   canRedeemOfferCode,
   getPlanProduct,
+  missingProductsMessage,
   manageSubscription,
   purchasePlan,
   redeemOfferCode,
@@ -78,7 +79,7 @@ const Paywall = () => {
     try {
       const [standard, premium] = await Promise.all([getPlanProduct("standard"), getPlanProduct("premium")]);
       setProducts({ standard, premium });
-      if (!standard && !premium) setMessage("Subscriptions are unavailable right now. Check your connection and try again.");
+      if (!standard && !premium) setMessage(missingProductsMessage(Capacitor.getPlatform(), ["standard", "premium"]));
     } catch (e) {
       console.error("Store product query failed", e);
       setMessage(storeErrorMessage(e));

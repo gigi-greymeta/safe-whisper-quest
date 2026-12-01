@@ -100,6 +100,19 @@ export function storeErrorMessage(error: unknown): string {
   return detail ? `The store returned an error: ${detail}` : "Couldn't reach the store. Check your connection and try again.";
 }
 
+/**
+ * The store answered but returned none of the subscriptions. That isn't a
+ * connection problem: StoreKit / Play Billing reached the store and the products
+ * aren't available to this build (on Apple: Paid Apps Agreement not active, a
+ * subscription missing metadata or not yet approved, or not attached to the app
+ * version). Naming the IDs lets a tester see which listing to check.
+ */
+export function missingProductsMessage(platform: string, missing: readonly PaidTier[]): string {
+  const store = platform === "ios" ? "The App Store" : "Google Play";
+  const ids = missing.map((tier) => PRODUCT_IDS[tier]).join(", ");
+  return `${store} didn't return the subscription${missing.length === 1 ? "" : "s"} for this version of the app, so they can't be bought yet. Try again later. (${ids})`;
+}
+
 /** Fetch the store listing for one paid plan. */
 export async function getPlanProduct(tier: PaidTier): Promise<Product | null> {
   const productId = PRODUCT_IDS[tier];
