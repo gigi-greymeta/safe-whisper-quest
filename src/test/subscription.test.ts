@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@capgo/native-purchases", () => ({ NativePurchases: {}, PURCHASE_TYPE: { SUBS: "subs" } }));
 
-import { hasFeature, tierFromPurchases, storeErrorMessage, PRODUCT_IDS } from "@/lib/subscription";
+import { hasFeature, tierFromPurchases, storeErrorMessage, missingProductsMessage, PRODUCT_IDS } from "@/lib/subscription";
 
 const now = Date.parse("2026-11-21T00:00:00Z");
 const future = "2026-12-21T00:00:00Z";
@@ -69,5 +69,17 @@ describe("storeErrorMessage", () => {
   });
   it("shows unknown errors verbatim", () => {
     expect(storeErrorMessage(new Error("DEVELOPER_ERROR"))).toBe("The store returned an error: DEVELOPER_ERROR");
+  });
+});
+
+describe("missingProductsMessage", () => {
+  it("says the store returned no subscriptions, not that the connection failed", () => {
+    const text = missingProductsMessage("ios", ["standard", "premium"]);
+    expect(text).toMatch(/^The App Store didn't return the subscriptions/);
+    expect(text).not.toMatch(/connection/i);
+    expect(text).toContain("phantom_standard_monthly, phantom_premium_monthly");
+  });
+  it("names Google Play on Android and a single missing product", () => {
+    expect(missingProductsMessage("android", ["premium"])).toMatch(/^Google Play didn't return the subscription for.*\(phantom_premium_monthly\)$/);
   });
 });
