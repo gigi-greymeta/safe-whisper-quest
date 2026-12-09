@@ -75,12 +75,33 @@ export function tierFromPurchases(
   return tier;
 }
 
+/** Longest a store lookup may hold the queue before the next one is let through. */
+const QUEUE_GUARD_MS = 30_000;
+let storeQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs store lookups one at a time. On Android the billing plugin ends the previous Play
+ * connection whenever a new call starts, even while that connection is still waiting for Play's
+ * answer, so two overlapping lookups (both plans at once, or the plan check at start-up) cut each
+ * other off and come back empty or never return. A lookup that never settles releases the queue
+ * after QUEUE_GUARD_MS so one stuck call can't block every later one. Purchases aren't queued:
+ * the plugin protects a connection with an open purchase flow.
+ */
+export function serialStoreCall<T>(work: () => Promise<T>): Promise<T> {
+  const run = storeQueue.then(work, work);
+  const guard = new Promise((resolve) => setTimeout(resolve, QUEUE_GUARD_MS));
+  storeQueue = Promise.race([run, guard]).catch(() => undefined);
+  return run;
+}
+
 export async function getActiveTier(): Promise<Tier> {
   if (!storeBillingAvailable()) return "free";
-  const { purchases } = await NativePurchases.getPurchases({
-    productType: PURCHASE_TYPE.SUBS,
-    onlyCurrentEntitlements: true,
-  });
+  const { purchases } = await serialStoreCall(() =>
+    NativePurchases.getPurchases({
+      productType: PURCHASE_TYPE.SUBS,
+      onlyCurrentEntitlements: true,
+    })
+  );
   return tierFromPurchases(purchases, Capacitor.getPlatform());
 }
 
@@ -113,18 +134,66 @@ export function missingProductsMessage(platform: string, missing: readonly PaidT
   return `${store} didn't return the subscription${missing.length === 1 ? "" : "s"} for this version of the app, so they can't be bought yet. Try again later. (${ids})`;
 }
 
-/** Fetch the store listing for one paid plan. */
-export async function getPlanProduct(tier: PaidTier): Promise<Product | null> {
-  const productId = PRODUCT_IDS[tier];
-  const { products } = await NativePurchases.getProducts({
-    productIdentifiers: [productId],
-    productType: PURCHASE_TYPE.SUBS,
+/** How long to wait for the store before telling the user it couldn't be reached. */
+export const STORE_TIMEOUT_MS = 20_000;
+
+/** Rejects with a "timed out" error (see storeErrorMessage) if the store doesn't answer in time. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The store timed out after ${Math.round(ms / 1000)} seconds`)), ms);
   });
-  if (Capacitor.getPlatform() === "android") {
-    // Play returns one entry per base plan; its identifier is the base plan ID.
-    return products.find((p) => p.identifier === ANDROID_BASE_PLAN_ID) ?? products[0] ?? null;
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Match the store's answer to the two plans.
+ * - Android: Play returns one entry per base plan, with the product ID in `planIdentifier` and
+ *   the base plan ID in `identifier`; prefer our base plan, else any active one.
+ * - iOS: `identifier` is the product ID.
+ */
+export function matchPlanProducts(platform: string, products: readonly Product[]): Record<PaidTier, Product | null> {
+  const pick = (tier: PaidTier): Product | null => {
+    const productId = PRODUCT_IDS[tier];
+    if (platform === "android") {
+      const offers = products.filter((p) => p.planIdentifier === productId);
+      return offers.find((p) => p.identifier === ANDROID_BASE_PLAN_ID) ?? offers[0] ?? null;
+    }
+    return products.find((p) => p.identifier === productId) ?? null;
+  };
+  return { standard: pick("standard"), premium: pick("premium") };
+}
+
+/**
+ * What the plan picker shows after asking the store for both plans. A plan the store returned
+ * stays buyable even if the other is missing. The message names the missing product IDs, or the
+ * store error when the store couldn't be used at all.
+ */
+export function planLoadOutcome(
+  platform: string,
+  result: PromiseSettledResult<readonly Product[]>
+): { products: Record<PaidTier, Product | null>; message: string | null } {
+  const none: Record<PaidTier, Product | null> = { standard: null, premium: null };
+  if (result.status === "rejected") {
+    const detail = String(result.reason instanceof Error ? result.reason.message : result.reason);
+    // The plugin reports "Product not found" when Play returned none of the requested products.
+    if (/product not found/i.test(detail)) return { products: none, message: missingProductsMessage(platform, ["standard", "premium"]) };
+    return { products: none, message: storeErrorMessage(result.reason) };
   }
-  return products.find((p) => p.identifier === productId) ?? null;
+  const products = matchPlanProducts(platform, result.value);
+  const missing = (["standard", "premium"] as const).filter((tier) => !products[tier]);
+  return { products, message: missing.length ? missingProductsMessage(platform, missing) : null };
+}
+
+/** Fetch both paid plans from the store in one request. */
+export async function getPlanProducts(): Promise<readonly Product[]> {
+  const { products } = await serialStoreCall(() =>
+    NativePurchases.getProducts({
+      productIdentifiers: [PRODUCT_IDS.standard, PRODUCT_IDS.premium],
+      productType: PURCHASE_TYPE.SUBS,
+    })
+  );
+  return products;
 }
 
 /** Buy (or switch to) a plan. Resolves to the plan now active. */
@@ -139,7 +208,7 @@ export async function purchasePlan(tier: PaidTier): Promise<Tier> {
 }
 
 export async function restorePurchases(): Promise<Tier> {
-  await NativePurchases.restorePurchases();
+  await serialStoreCall(() => NativePurchases.restorePurchases());
   return getActiveTier();
 }
 
