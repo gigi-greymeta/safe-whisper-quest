@@ -118,7 +118,7 @@ const Paywall = () => {
   };
 
   return (
-    <div className="dark flex flex-col min-h-screen bg-background">
+    <div className="dark flex flex-col h-screen bg-background">
       <div className="flex items-center gap-3 p-4 border-b bg-card/50 backdrop-blur-sm">
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)} aria-label="Back" className="text-foreground hover:text-foreground">
           <ArrowLeft className="h-5 w-5 text-primary" />
@@ -126,7 +126,7 @@ const Paywall = () => {
         <h1 className="text-lg font-semibold text-foreground">Plans</h1>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 max-w-md w-full mx-auto flex flex-col gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 max-w-md w-full mx-auto flex flex-col gap-4">
         {SHOW_TEST_NOTICE && (
           <p className="text-sm text-center rounded-lg border border-amber-500/50 bg-amber-500/10 text-amber-300 p-3">
             Test build: every Premium feature is unlocked without a purchase.
