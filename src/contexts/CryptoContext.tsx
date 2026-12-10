@@ -29,6 +29,7 @@ import {
   deriveInitialSharedSecret,
 } from "@/crypto/ratchet";
 import type { RatchetMessage, RatchetState } from "@/crypto/ratchet";
+import { receiveOnce, withRatchetLock } from "@/lib/ratchetLock";
 import { getRatchetState, saveRatchetState, deleteRatchetState, clearAllRatchetStates } from "@/store/ratchetState";
 import { incrementSentKeys, incrementReceivedKeys, recordDhRatchet, clearRatchetStats, deleteStatsForContact } from "@/store/ratchetStats";
 import {
@@ -176,6 +177,34 @@ async function getOrInitRatchet(
  */
 function isAliceRole(myFingerprint: string, peerFingerprint: string): boolean {
   return myFingerprint < peerFingerprint;
+}
+
+/**
+ * Ratchet-encrypt for a contact while holding its ratchet lock (see lib/ratchetLock.ts): read or
+ * start the session, encrypt, save. Returns null when the session has no send chain yet, so the
+ * caller falls back to legacy encryption.
+ */
+async function ratchetEncryptFor(
+  contactId: string,
+  identity: Identity,
+  peer: { publicKey: JsonWebKey; publicKeyFingerprint: string },
+  plaintext: string
+): Promise<RatchetMessage | null> {
+  return withRatchetLock(contactId, async () => {
+    const state =
+      getRatchetState(contactId) ??
+      (await getOrInitRatchet(
+        contactId,
+        identity.keyPair.privateKey,
+        identity.keyPair,
+        peer.publicKey,
+        isAliceRole(identity.publicKeyFingerprint, peer.publicKeyFingerprint)
+      ));
+    if (!state.sendChainKey) return null;
+    const { newState, message } = await ratchetEncrypt(state, plaintext);
+    saveRatchetState(contactId, newState);
+    return message;
+  });
 }
 
 function getHiddenControlType(plaintext: string): "read_receipt" | "typing" | "ratchet_reset" | "call" | "vg" | null {
@@ -517,8 +546,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
             return;
           }
             try {
-              await processRatchetMessage(contact, identity, msg.encrypted_payload, msg.iv);
-              markSeen(msg.id);
+              // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+              const sender = contact;
+              const handled = await receiveOnce(msg.id, hasSeen, async () => {
+                await processRatchetMessage(sender, identity, msg.encrypted_payload, msg.iv);
+                markSeen(msg.id);
+              });
+              if (!handled) return;
               void acknowledgeRelayMessage(msg.id);
               console.log("[relay] ✓ processed message from", contact.displayName);
               playIncomingMessageSound();
@@ -562,8 +596,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
                 continue;
               }
               try {
-                await processRatchetMessage(contact, identity, msg.encrypted_payload, msg.iv);
-                markSeen(msg.id);
+                // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+                const sender = contact;
+                const handled = await receiveOnce(msg.id, hasSeen, async () => {
+                  await processRatchetMessage(sender, identity, msg.encrypted_payload, msg.iv);
+                  markSeen(msg.id);
+                });
+                if (!handled) continue;
                 void acknowledgeRelayMessage(msg.id);
                 playIncomingMessageSound();
                 incomingHandlersRef.current.forEach((handler) => {
@@ -600,8 +639,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
             return;
           }
           try {
-            await processRatchetMessage(contact, identity, msg.encrypted_payload, msg.iv);
-            markSeen(msg.id);
+            // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+            const sender = contact;
+            const handled = await receiveOnce(msg.id, hasSeen, async () => {
+              await processRatchetMessage(sender, identity, msg.encrypted_payload, msg.iv);
+              markSeen(msg.id);
+            });
+            if (!handled) return;
             void acknowledgeRelayMessage(msg.id);
             playIncomingMessageSound();
             incomingHandlersRef.current.forEach((handler) => {
@@ -872,19 +916,6 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
       peerFp: contact.publicKeyFingerprint.slice(0, 12),
     });
 
-    // Try Double Ratchet first
-    let ratchetState = getRatchetState(contactId);
-    if (!ratchetState) {
-      const isInit = isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint);
-      ratchetState = await getOrInitRatchet(
-        contactId,
-        identity.keyPair.privateKey,
-        identity.keyPair,
-        contact.publicKey,
-        isInit
-      );
-    }
-
     let payload: string;
     let iv: string;
     let storeCiphertext: string;
@@ -895,10 +926,9 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
     const publicKey = await importPublicKey(contact.publicKey);
     const sharedKey = await deriveSharedKey(privateKey, publicKey);
 
-    if (ratchetState.sendChainKey) {
-      // Use Double Ratchet encryption for the wire
-      const { newState, message } = await ratchetEncrypt(ratchetState, plaintext);
-      saveRatchetState(contactId, newState);
+    // Double Ratchet for the wire when the session has a send chain, legacy otherwise.
+    const message = await ratchetEncryptFor(contactId, identity, contact, plaintext);
+    if (message) {
       incrementSentKeys(contactId);
       payload = JSON.stringify(message);
       iv = message.iv;
@@ -1122,8 +1152,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
           continue;
         }
         try {
-          await processRatchetMessage(contact, identity, msg.encrypted_payload, msg.iv);
-          markSeen(msg.id);
+          // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+          const sender = contact;
+          const handled = await receiveOnce(msg.id, hasSeen, async () => {
+            await processRatchetMessage(sender, identity, msg.encrypted_payload, msg.iv);
+            markSeen(msg.id);
+          });
+          if (!handled) continue;
           void acknowledgeRelayMessage(msg.id);
         } catch (e) {
           console.error("[processIncomingMessages] decrypt failed:", e);
@@ -1142,8 +1177,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
       );
       if (contact) {
         try {
-          await processRatchetMessage(contact, identity, msg.encrypted_payload, msg.iv);
-          markSeen(msg.id);
+          // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+          const sender = contact;
+          const handled = await receiveOnce(msg.id, hasSeen, async () => {
+            await processRatchetMessage(sender, identity, msg.encrypted_payload, msg.iv);
+            markSeen(msg.id);
+          });
+          if (!handled) continue;
           void acknowledgeRelayMessage(msg.id);
         } catch (e) {
           console.error("[processIncomingMessages legacy] decrypt failed:", e);
@@ -1192,27 +1232,31 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
 
     if (ratchetMsg?.header?.ephemeralKey) {
       // Ratchet message: decrypt and update state
+      const incoming = ratchetMsg;
       try {
-        let ratchetState = getRatchetState(contact.id);
-        if (!ratchetState) {
-          const isInit = isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint);
-          ratchetState = await getOrInitRatchet(
-            contact.id,
-            identity.keyPair.privateKey,
-            identity.keyPair,
-            contact.publicKey,
-            isInit
-          );
-        }
-        const { newState, plaintext } = await ratchetDecrypt(ratchetState, ratchetMsg);
-        saveRatchetState(contact.id, newState);
-        incrementReceivedKeys(contact.id);
-        // Track DH ratchet if ephemeral key changed
-        if (!ratchetState.peerPublicKey || 
-            ratchetMsg.header.ephemeralKey.x !== ratchetState.peerPublicKey.x ||
-            ratchetMsg.header.ephemeralKey.y !== ratchetState.peerPublicKey.y) {
-          recordDhRatchet(contact.id);
-        }
+        // Read, decrypt and save under the contact's ratchet lock, so a send or another arrival
+        // for this contact can't overwrite the new state (lib/ratchetLock.ts).
+        const plaintext = await withRatchetLock(contact.id, async () => {
+          const ratchetState =
+            getRatchetState(contact.id) ??
+            (await getOrInitRatchet(
+              contact.id,
+              identity.keyPair.privateKey,
+              identity.keyPair,
+              contact.publicKey,
+              isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint)
+            ));
+          const { newState, plaintext } = await ratchetDecrypt(ratchetState, incoming);
+          saveRatchetState(contact.id, newState);
+          incrementReceivedKeys(contact.id);
+          // Track DH ratchet if ephemeral key changed
+          if (!ratchetState.peerPublicKey ||
+              incoming.header.ephemeralKey.x !== ratchetState.peerPublicKey.x ||
+              incoming.header.ephemeralKey.y !== ratchetState.peerPublicKey.y) {
+            recordDhRatchet(contact.id);
+          }
+          return plaintext;
+        });
 
         // Check if this is a control message (read receipt or typing indicator)
         try {
@@ -1293,7 +1337,7 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
         //   3. Peer wipes their state on receipt. Both sides re-init from
         //      scratch on the next outbound message.
         try {
-          deleteRatchetState(contact.id);
+          await withRatchetLock(contact.id, async () => deleteRatchetState(contact.id));
         } catch (wipeErr) {
           console.warn("[ratchet-resync] local state wipe failed:", wipeErr);
         }
@@ -1355,7 +1399,7 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
           // the next outbound message re-bootstraps a fresh Double Ratchet
           // session from scratch. No bubble is rendered.
           console.warn("[ratchet-resync] peer requested reset, wiping local ratchet for", contact.displayName);
-          try { deleteRatchetState(contact.id); } catch {}
+          try { await withRatchetLock(contact.id, async () => deleteRatchetState(contact.id)); } catch { /* already gone */ }
           // Reset the throttle so a future genuine desync isn't suppressed.
           delete lastResetSentRef.current[contact.id];
           return;
@@ -1411,8 +1455,13 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
             ?? (await restoreContactsIfMissing()).find((c) => c.id === inbox.contactId);
           if (!contact) continue;
           try {
-            await processRatchetMessageRef.current(contact, identity, msg.encrypted_payload, msg.iv);
-            markSeen(msg.id);
+            // Once per message, whichever arrival path gets it first (lib/ratchetLock.ts).
+            const sender = contact;
+            const handled = await receiveOnce(msg.id, hasSeen, async () => {
+              await processRatchetMessageRef.current(sender, identity, msg.encrypted_payload, msg.iv);
+              markSeen(msg.id);
+            });
+            if (!handled) { if (hasSeen(msg.id)) delivered.push(msg.id); continue; }
             delivered.push(msg.id);
             playIncomingMessageSound();
             incomingHandlersRef.current.forEach((handler) => {
@@ -1504,24 +1553,11 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
     });
 
     // Encrypt and send via the same ratchet/queue path as regular messages
-    let ratchetState = getRatchetState(contactId);
-    if (!ratchetState) {
-      const isInit = isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint);
-      ratchetState = await getOrInitRatchet(
-        contactId,
-        identity.keyPair.privateKey,
-        identity.keyPair,
-        contact.publicKey,
-        isInit
-      );
-    }
-
     let payload: string;
     let iv: string;
 
-    if (ratchetState.sendChainKey) {
-      const { newState, message } = await ratchetEncrypt(ratchetState, receiptPayload);
-      saveRatchetState(contactId, newState);
+    const message = await ratchetEncryptFor(contactId, identity, contact, receiptPayload);
+    if (message) {
       payload = JSON.stringify(message);
       iv = message.iv;
     } else {
@@ -1557,18 +1593,11 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
 
     const controlPayload = JSON.stringify(body);
 
-    let ratchetState = getRatchetState(contactId);
-    if (!ratchetState) {
-      const isInit = isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint);
-      ratchetState = await getOrInitRatchet(contactId, identity.keyPair.privateKey, identity.keyPair, contact.publicKey, isInit);
-    }
-
     let payload: string;
     let iv: string;
 
-    if (ratchetState.sendChainKey) {
-      const { newState, message } = await ratchetEncrypt(ratchetState, controlPayload);
-      saveRatchetState(contactId, newState);
+    const message = await ratchetEncryptFor(contactId, identity, contact, controlPayload);
+    if (message) {
       payload = JSON.stringify(message);
       iv = message.iv;
     } else {
@@ -1694,12 +1723,6 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
       const contact = contacts.find((c) => c.id === memberId);
       if (!contact || contact.accountDeleted) continue;
 
-      let ratchetState = getRatchetState(memberId);
-      if (!ratchetState) {
-        const isInit = isAliceRole(identity.publicKeyFingerprint, contact.publicKeyFingerprint);
-        ratchetState = await getOrInitRatchet(memberId, identity.keyPair.privateKey, identity.keyPair, contact.publicKey, isInit);
-      }
-
       let payload: string;
       let iv: string;
 
@@ -1707,9 +1730,8 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
       const publicKey = await importPublicKey(contact.publicKey);
       const sharedKey = await deriveSharedKey(privateKey, publicKey);
 
-      if (ratchetState.sendChainKey) {
-        const { newState, message } = await ratchetEncrypt(ratchetState, envelope);
-        saveRatchetState(memberId, newState);
+      const message = await ratchetEncryptFor(memberId, identity, contact, envelope);
+      if (message) {
         payload = JSON.stringify(message);
         iv = message.iv;
       } else {
