@@ -45,7 +45,7 @@ const DeleteAccount = () => {
   };
 
   return (
-    <div className="dark flex flex-col min-h-screen bg-background">
+    <div className="dark flex flex-col h-screen bg-background">
       <div className="flex items-center gap-3 p-4 border-b bg-card/50 backdrop-blur-sm">
         {step === "confirm" && (
           <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
@@ -55,7 +55,7 @@ const DeleteAccount = () => {
         <h1 className="text-lg font-semibold text-foreground">Delete Account</h1>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 max-w-md w-full mx-auto space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 max-w-md w-full mx-auto space-y-4">
         {step === "confirm" && (
           <Card>
             <CardHeader>

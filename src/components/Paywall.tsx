@@ -9,14 +9,15 @@ import { Badge } from "@/components/ui/badge";
 import { useTier, setTier, TEST_UNLOCK_ALL, SHOW_TEST_NOTICE } from "@/hooks/useTier";
 import {
   canRedeemOfferCode,
-  getPlanProduct,
-  missingProductsMessage,
+  getPlanProducts,
   manageSubscription,
+  planLoadOutcome,
+  STORE_TIMEOUT_MS,
+  withTimeout,
   purchasePlan,
   redeemOfferCode,
   restorePurchases,
   storeBillingAvailable,
-  storeErrorMessage,
   type PaidTier,
   type Tier,
 } from "@/lib/subscription";
@@ -76,16 +77,14 @@ const Paywall = () => {
     if (!storeBillingAvailable()) return;
     setLoading(true);
     setMessage(null);
-    try {
-      const [standard, premium] = await Promise.all([getPlanProduct("standard"), getPlanProduct("premium")]);
-      setProducts({ standard, premium });
-      if (!standard && !premium) setMessage(missingProductsMessage(Capacitor.getPlatform(), ["standard", "premium"]));
-    } catch (e) {
-      console.error("Store product query failed", e);
-      setMessage(storeErrorMessage(e));
-    } finally {
-      setLoading(false);
-    }
+    // Both plans in one request: separate overlapping requests cut each other off on Android.
+    // A billing connection that never answers would otherwise leave the plans without buttons.
+    const [result] = await Promise.allSettled([withTimeout(getPlanProducts(), STORE_TIMEOUT_MS)]);
+    if (result.status === "rejected") console.error("Store product query failed", result.reason);
+    const outcome = planLoadOutcome(Capacitor.getPlatform(), result);
+    setProducts(outcome.products);
+    setMessage(outcome.message);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -119,7 +118,7 @@ const Paywall = () => {
   };
 
   return (
-    <div className="dark flex flex-col min-h-screen bg-background">
+    <div className="dark flex flex-col h-screen bg-background">
       <div className="flex items-center gap-3 p-4 border-b bg-card/50 backdrop-blur-sm">
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)} aria-label="Back" className="text-foreground hover:text-foreground">
           <ArrowLeft className="h-5 w-5 text-primary" />
@@ -127,7 +126,7 @@ const Paywall = () => {
         <h1 className="text-lg font-semibold text-foreground">Plans</h1>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 max-w-md w-full mx-auto flex flex-col gap-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 max-w-md w-full mx-auto flex flex-col gap-4">
         {SHOW_TEST_NOTICE && (
           <p className="text-sm text-center rounded-lg border border-amber-500/50 bg-amber-500/10 text-amber-300 p-3">
             Test build: every Premium feature is unlocked without a purchase.
@@ -140,11 +139,24 @@ const Paywall = () => {
           </p>
         )}
 
+        {message && (
+          <p role="alert" className="text-sm text-center rounded-lg border border-destructive/50 bg-destructive/10 text-destructive p-3">
+            {message}
+          </p>
+        )}
+
         {PLANS.map((plan) => {
           const product = plan.tier === "free" ? null : products[plan.tier];
           const isCurrent = plan.tier === currentTier;
+          const canChoose = plan.tier !== "free" && !isCurrent && !!product && !busy;
+          const unavailable = plan.tier !== "free" && !isCurrent && !loading && !product && storeBillingAvailable();
           return (
-            <Card key={plan.tier} className={isCurrent ? "border-primary" : undefined}>
+            <Card
+              key={plan.tier}
+              className={`${isCurrent ? "border-primary" : ""} ${canChoose ? "cursor-pointer active:border-primary" : ""}`}
+              // The whole card picks the plan, not only its button.
+              onClick={canChoose ? () => choosePlan(plan.tier as PaidTier) : undefined}
+            >
               <CardContent className="pt-6 space-y-4">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-lg font-semibold text-foreground flex items-center gap-2">
@@ -178,19 +190,30 @@ const Paywall = () => {
                 </ul>
 
                 {plan.tier !== "free" && !isCurrent && product && (
-                  <Button className="w-full" size="lg" disabled={!!busy} onClick={() => choosePlan(plan.tier as PaidTier)}>
+                  <Button
+                    className="w-full"
+                    size="lg"
+                    disabled={!!busy}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      choosePlan(plan.tier as PaidTier);
+                    }}
+                  >
                     {busy === plan.tier ? <Loader2 className="h-4 w-4 animate-spin" /> : `Choose ${plan.name}`}
                   </Button>
+                )}
+                {unavailable && (
+                  <p className="text-sm text-center rounded-md border border-dashed border-muted-foreground/40 text-muted-foreground p-3">
+                    {isIOS ? "The App Store" : "Google Play"} hasn&apos;t made this plan available yet. Tap Try again below, or check back later.
+                  </p>
                 )}
               </CardContent>
             </Card>
           );
         })}
 
-        {message && <p className="text-xs text-center text-destructive">{message}</p>}
-
         <div className="flex flex-col gap-1">
-          {!loading && !products.standard && !products.premium && (
+          {!loading && storeBillingAvailable() && (!products.standard || !products.premium) && (
             <Button variant="outline" size="sm" onClick={loadProducts}>
               Try again
             </Button>

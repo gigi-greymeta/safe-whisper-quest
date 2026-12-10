@@ -13,11 +13,51 @@ function getCtx(): AudioContext | null {
       if (!AC) return null;
       ctx = new AC();
     }
-    if (ctx.state === "suspended") void ctx.resume();
     return ctx;
   } catch {
     return null;
   }
+}
+
+/** Resolves with a running context, or null if the browser won't allow sound yet. */
+async function readyCtx(): Promise<AudioContext | null> {
+  const ac = getCtx();
+  if (!ac) return null;
+  // iOS reports "interrupted" after the app was in the background or a call came in.
+  if (ac.state !== "running") {
+    try {
+      await ac.resume();
+    } catch {
+      return null;
+    }
+  }
+  return ac.state === "running" ? ac : null;
+}
+
+/**
+ * Phones only allow sound from a page after the person has touched it. Incoming messages
+ * aren't touches, so unlock the audio on the first tap (and again whenever the app returns
+ * to the foreground) by starting it inside that tap with a silent sound.
+ */
+export function installAudioUnlock(): void {
+  if (typeof window === "undefined") return;
+  const unlock = () => {
+    const ac = getCtx();
+    if (!ac) return;
+    void ac.resume().catch(() => {});
+    try {
+      const src = ac.createBufferSource();
+      src.buffer = ac.createBuffer(1, 1, 22050);
+      src.connect(ac.destination);
+      src.start(0);
+    } catch {
+      // Nothing to unlock with.
+    }
+  };
+  for (const ev of ["pointerdown", "touchend", "keydown"]) window.addEventListener(ev, unlock, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && ctx && ctx.state !== "running") void ctx.resume().catch(() => {});
+  });
 }
 
 function beep(
@@ -42,7 +82,11 @@ function beep(
 
 export function playSound(id: SoundId, volume = 0.5): void {
   if (id === "none") return;
-  const ac = getCtx();
+  void playWhenReady(id, volume);
+}
+
+async function playWhenReady(id: SoundId, volume: number): Promise<void> {
+  const ac = await readyCtx();
   if (!ac) return;
   const v = Math.max(0, Math.min(1, volume));
   switch (id) {
