@@ -156,6 +156,15 @@ pressing = opens Phantom. With the Notes disguise (or the notepad's decoy list),
 note whose title is the PIN unlocks it. Give reviewers a test PIN. Apple rejects hidden features that aren't
 disclosed (Guideline 2.3.1).
 
+## Child safety (Google Play CSAE standards)
+
+Published at `/legal/child-safety.html` (Child Safety Standards & Protection Policy, effective
+13 Dec 2026), linked from every policy page, the Terms (section 5) and Settings. Play Console →
+App content → **Child safety standards**: give that URL, confirm in-app reporting (chat ⋮ →
+Report → "Child sexual abuse or exploitation", which shows an emergency and don't-attach notice),
+and name the contact info@greymeta.com.au. Reports arrive in `abuse_reports` with that reason:
+review them first. Reports never carry images (attachments are listed by name only).
+
 ## Policy URLs
 
 | Purpose | URL |
@@ -218,7 +227,7 @@ Hardening in the native projects:
   vanishing group, the flag next to each member reports them. Settings → Security → **Blocked
   people** lists and unblocks. Reports land in the `abuse_reports` table (migration
   `20261126000000_abuse_reports.sql`, insert-only from the app); review them in the Supabase
-  dashboard at least daily and fill in `handled_at`. Contact email: hello@greymeta.com.au.
+  dashboard at least daily and fill in `handled_at`. Contact email: info@greymeta.com.au.
 - **Export compliance:** Phantom implements its own end-to-end encryption (AES-GCM / ECDH /
   ratchet). Answer **Yes** to "uses encryption". It most likely qualifies for the
   mass-market exemption (EAR Category 5 Part 2), but confirm that with your adviser. US rules

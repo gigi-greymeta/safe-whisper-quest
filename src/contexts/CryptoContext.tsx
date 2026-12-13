@@ -1233,10 +1233,11 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
     if (ratchetMsg?.header?.ephemeralKey) {
       // Ratchet message: decrypt and update state
       const incoming = ratchetMsg;
+      let plaintext: string;
       try {
         // Read, decrypt and save under the contact's ratchet lock, so a send or another arrival
         // for this contact can't overwrite the new state (lib/ratchetLock.ts).
-        const plaintext = await withRatchetLock(contact.id, async () => {
+        plaintext = await withRatchetLock(contact.id, async () => {
           const ratchetState =
             getRatchetState(contact.id) ??
             (await getOrInitRatchet(
@@ -1257,7 +1258,39 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
           }
           return plaintext;
         });
+      } catch (e) {
+        console.error("Ratchet decryption failed:", e);
+        // Ratchet desync — most commonly: peer kept their ratchet state
+        // while ours was wiped (panic wipe / vault reset / localStorage
+        // clear by a privacy browser). We can never recover the chain key
+        // for this message, so we DROP the un-decryptable ciphertext
+        // (storing the raw ratchet JSON as a bubble would just render as
+        // "[Decryption failed]" on every reload) and trigger a fresh
+        // pairwise handshake:
+        //   1. Wipe our local ratchet state for this contact.
+        //   2. Send a one-shot legacy "ratchet_reset" control to the peer.
+        //   3. Peer wipes their state on receipt. Both sides re-init from
+        //      scratch on the next outbound message.
+        try {
+          await withRatchetLock(contact.id, async () => deleteRatchetState(contact.id));
+        } catch (wipeErr) {
+          console.warn("[ratchet-resync] local state wipe failed:", wipeErr);
+        }
+        try {
+          const now = Date.now();
+          const last = lastResetSentRef.current[contact.id] ?? 0;
+          if (now - last > 30_000) {
+            lastResetSentRef.current[contact.id] = now;
+            await sendRatchetResetSignal(contact, identity);
+          }
+        } catch (signalErr) {
+          console.warn("[ratchet-resync] reset signal send failed:", signalErr);
+        }
+        syncVault();
+        return;
+      }
 
+      try {
         // Check if this is a control message (read receipt or typing indicator)
         try {
           const parsed = JSON.parse(plaintext);
@@ -1323,35 +1356,10 @@ export function CryptoProvider({ children }: { children: React.ReactNode }) {
         const reEncrypted = await encryptMessage(plaintext, sharedKey);
         await saveMessage(contact.id, reEncrypted.ciphertext, reEncrypted.iv, false, state.disappearTimer, hmacVerified);
         syncVault();
-      } catch (e) {
-        console.error("Ratchet decryption failed, storing raw:", e);
-        // Ratchet desync — most commonly: peer kept their ratchet state
-        // while ours was wiped (panic wipe / vault reset / localStorage
-        // clear by a privacy browser). We can never recover the chain key
-        // for this message, so we DROP the un-decryptable ciphertext
-        // (storing the raw ratchet JSON as a bubble would just render as
-        // "[Decryption failed]" on every reload) and trigger a fresh
-        // pairwise handshake:
-        //   1. Wipe our local ratchet state for this contact.
-        //   2. Send a one-shot legacy "ratchet_reset" control to the peer.
-        //   3. Peer wipes their state on receipt. Both sides re-init from
-        //      scratch on the next outbound message.
-        try {
-          await withRatchetLock(contact.id, async () => deleteRatchetState(contact.id));
-        } catch (wipeErr) {
-          console.warn("[ratchet-resync] local state wipe failed:", wipeErr);
-        }
-        try {
-          const now = Date.now();
-          const last = lastResetSentRef.current[contact.id] ?? 0;
-          if (now - last > 30_000) {
-            lastResetSentRef.current[contact.id] = now;
-            await sendRatchetResetSignal(contact, identity);
-          }
-        } catch (signalErr) {
-          console.warn("[ratchet-resync] reset signal send failed:", signalErr);
-        }
-        syncVault();
+      } catch (storeErr) {
+        // The message decrypted, so the session is fine. A failure here is local (storage full, a message
+        // that could not be saved): never reset the session over it, which would also drop later messages.
+        console.error("[receive] decrypted message could not be stored:", storeErr);
       }
     } else {
       // Legacy: check if it's a control message

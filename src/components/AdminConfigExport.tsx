@@ -3,6 +3,7 @@ import { Download, Lock, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { bytesToBase64 } from "@/lib/base64";
 
 /**
  * Derives an AES-256-GCM key from a passphrase using PBKDF2 (200k iterations).
@@ -47,7 +48,7 @@ async function encryptPayload(plaintext: string, passphrase: string): Promise<st
   packed.set(iv, 17);
   packed.set(new Uint8Array(ciphertext), 29);
   // Base64 encode
-  return btoa(String.fromCharCode(...packed));
+  return bytesToBase64(packed);
 }
 
 const ADMIN_CONFIG_KEYS = [

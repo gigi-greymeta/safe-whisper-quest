@@ -9,6 +9,7 @@
 // them even while the app is locked.
 
 import { getIdentity } from "@/store/identity";
+import { bytesToBase64 } from "@/lib/base64";
 
 const SECURE_NOTES_KEY = "phantom_secure_notes";
 const DECOY_NOTES_KEY = "phantom_decoy_notes";
@@ -56,7 +57,7 @@ async function notesKey(): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", material, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+const toB64 = bytesToBase64;
 const fromB64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 export async function loadSecureNotes(): Promise<Note[]> {

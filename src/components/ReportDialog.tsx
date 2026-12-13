@@ -8,7 +8,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { REPORT_REASONS, submitReport, type AbuseReport } from "@/lib/reports";
+import { CHILD_SAFETY_REASON, REPORT_REASONS, submitReport, type AbuseReport } from "@/lib/reports";
 
 interface ReportDialogProps {
   open: boolean;
@@ -23,7 +23,7 @@ interface ReportDialogProps {
 
 const ReportDialog = ({ open, onClose, context, person, recentMessages, onBlock }: ReportDialogProps) => {
   const { toast } = useToast();
-  const [reason, setReason] = useState<AbuseReport["reason"]>(REPORT_REASONS[0]);
+  const [reason, setReason] = useState<AbuseReport["reason"]>(REPORT_REASONS[1]);
   const [details, setDetails] = useState("");
   const [include, setInclude] = useState(true);
   const [alsoBlock, setAlsoBlock] = useState(true);
@@ -71,6 +71,13 @@ const ReportDialog = ({ open, onClose, context, person, recentMessages, onBlock 
               </div>
             ))}
           </RadioGroup>
+          {reason === CHILD_SAFETY_REASON && (
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-foreground space-y-1">
+              <p>If a child is in immediate danger, contact emergency services or the police now.</p>
+              <p>Don't download, forward or attach any images. Describe what happened instead; we review these reports urgently.</p>
+              <a className="text-primary underline" href="/legal/child-safety.html" target="_blank" rel="noreferrer">Child Safety Standards</a>
+            </div>
+          )}
           <Textarea placeholder="What happened? (optional)" maxLength={2000} value={details} onChange={(e) => setDetails(e.target.value)} />
           {toInclude.length > 0 && (
             <label className="flex items-start gap-2 text-sm text-foreground">
