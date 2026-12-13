@@ -1,3 +1,4 @@
+import { bytesToBase64 } from "@/lib/base64";
 /**
  * Epoch-based forward-secure local storage keys.
  * 
@@ -47,7 +48,7 @@ async function generateEpochKey(): Promise<{ raw: string; cryptoKey: CryptoKey }
     ["encrypt", "decrypt"]
   );
   const exported = await crypto.subtle.exportKey("raw", key);
-  const raw = btoa(String.fromCharCode(...new Uint8Array(exported)));
+  const raw = bytesToBase64(new Uint8Array(exported));
   return { raw, cryptoKey: key };
 }
 
@@ -135,8 +136,8 @@ export async function epochEncrypt(plaintext: string): Promise<{
     encoded
   );
   return {
-    ciphertext: btoa(String.fromCharCode(...new Uint8Array(encrypted))),
-    iv: btoa(String.fromCharCode(...iv)),
+    ciphertext: bytesToBase64(new Uint8Array(encrypted)),
+    iv: bytesToBase64(iv),
     epochId: getCurrentEpochId(),
   };
 }

@@ -37,7 +37,7 @@ The app works the same in every region, with the same features and content. Pric
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
 Not applicable: Phantom is not in a regulated industry and contains no licensed third-party content. It uses standard encryption (AES-256-GCM, ECDH, ECDSA via the iOS WebKit Web Crypto API) and our export compliance answers are provided in App Store Connect.
 
-Contact: hello@greymeta.com.au
+Contact: info@greymeta.com.au
 ```
 
 ## Before resubmitting

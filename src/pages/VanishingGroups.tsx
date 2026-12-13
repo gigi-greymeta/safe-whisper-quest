@@ -39,7 +39,7 @@ const VanishingGroups = () => {
   };
 
   return (
-    <div className="dark flex flex-col min-h-screen bg-background">
+    <div className="dark flex flex-col h-screen bg-background">
       <div className="flex items-center gap-3 p-4 border-b bg-card/50">
         <Button variant="ghost" size="icon" onClick={() => navigate("/chats?tab=groups")} aria-label="Back">
           <ArrowLeft className="h-5 w-5 text-primary" />
@@ -53,7 +53,7 @@ const VanishingGroups = () => {
         </Button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-4">
         {ended.length > 0 && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200 flex gap-2">
             <div className="flex-1 space-y-1">

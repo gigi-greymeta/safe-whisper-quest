@@ -3,8 +3,7 @@ import { Send, Lock, Paperclip, X, Image, EyeOff, MapPin, Mic } from "lucide-rea
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
-
-const MAX_FILE_SIZE = 500 * 1024; // 500KB
+import { AttachmentError, prepareAttachment } from "@/lib/attachments";
 
 interface ChatInputProps {
   onSend: (message: string) => void;
@@ -54,26 +53,20 @@ const ChatInput = ({ onSend, onSendFile, onTyping, disabled, scramble, onToggleS
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset input so the same file can be picked again
+    if (fileInputRef.current) fileInputRef.current.value = "";
     if (!file) return;
 
-    if (file.size > MAX_FILE_SIZE) {
+    try {
+      // Photos are resized to fit the encrypted relay; other files must already fit.
+      setAttachment(await prepareAttachment(file));
+    } catch (err) {
       toast({
-        title: "File too large",
-        description: `Max size is ${MAX_FILE_SIZE / 1024}KB for E2E encrypted transfer.`,
+        title: file.type.startsWith("image/") ? "Image can't be sent" : "File too large",
+        description: err instanceof AttachmentError ? err.message : "The file could not be read.",
         variant: "destructive",
       });
-      return;
     }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = (reader.result as string).split(",")[1];
-      setAttachment({ name: file.name, type: file.type, data: base64 });
-    };
-    reader.readAsDataURL(file);
-
-    // Reset input
-    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   return (

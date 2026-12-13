@@ -26,12 +26,12 @@ const format = (n: number): string => {
  * Sentry Mode PIN wipes it. Anything else behaves like a normal calculator.
  */
 const CalculatorDecoy = ({ onCode }: CalculatorDecoyProps) => {
-  const [display, setDisplay] = useState("0");
+  const [display, setDisplay] = useState<string>("0");
   const [acc, setAcc] = useState<number | null>(null);
   const [op, setOp] = useState<Op | null>(null);
   const [fresh, setFresh] = useState(true);
   // Every digit since the last operator or clear, to check against the PIN on "=".
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState<string>("");
 
   const digit = (d: string) => {
     setTyped((t) => (t + d).slice(-32));
@@ -61,6 +61,13 @@ const CalculatorDecoy = ({ onCode }: CalculatorDecoyProps) => {
     setTyped("");
   };
 
+  const backspace = () => {
+    setDisplay(prev => {
+      const next = prev.slice(0, -1);
+      return next === "" || next === "-" ? "0" : next;
+    })
+  }
+
   const equals = async () => {
     const code = typed;
     setTyped("");
@@ -75,7 +82,9 @@ const CalculatorDecoy = ({ onCode }: CalculatorDecoyProps) => {
 
   const keys: { label: string; onPress: () => void; kind?: "op" | "fn"; wide?: boolean }[] = [
     { label: "AC", onPress: clear, kind: "fn" },
-    { label: "±", onPress: () => setDisplay(format(-parseFloat(display))), kind: "fn" },
+    { label: "←", 
+      onPress: () => backspace,
+      kind: "fn" },
     { label: "%", onPress: () => setDisplay(format(parseFloat(display) / 100)), kind: "fn" },
     { label: "÷", onPress: () => operator("÷"), kind: "op" },
     ...["7", "8", "9"].map((d) => ({ label: d, onPress: () => digit(d) })),

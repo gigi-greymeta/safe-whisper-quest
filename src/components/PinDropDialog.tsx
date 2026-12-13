@@ -54,7 +54,10 @@ const PinDropDialog = ({ open, onClose, onSend }: PinDropDialogProps) => {
       <DialogContent className="dark max-w-sm">
         <DialogHeader>
           <DialogTitle>Drop a pin</DialogTitle>
-          <DialogDescription>Location sharing is end-to-end encrypted.</DialogDescription>
+          <DialogDescription>
+            Your pin goes only to this chat, end-to-end encrypted. Phantom doesn&apos;t send it to Google Maps or Apple
+            Maps, and nothing is stored there. A maps app sees the pin only if someone taps &ldquo;Open in Maps&rdquo;.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">

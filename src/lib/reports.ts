@@ -5,7 +5,10 @@
 
 import { supabase } from "@/integrations/supabase/client";
 
+export const CHILD_SAFETY_REASON = "Child sexual abuse or exploitation";
+
 export const REPORT_REASONS = [
+  CHILD_SAFETY_REASON,
   "Spam or scam",
   "Harassment or threats",
   "Sexual content",

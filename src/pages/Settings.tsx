@@ -400,6 +400,7 @@ const Settings = () => {
             <a className="text-primary underline" href="/legal/terms.html">Terms of Service</a>
             <a className="text-primary underline" href="/legal/delete-data.html">Data Deletion</a>
             <a className="text-primary underline" href="/legal/delete-account.html">Account Deletion</a>
+            <a className="text-primary underline" href="/legal/child-safety.html">Child Safety Standards</a>
           </CardContent>
         </Card>
           </TabsContent>
