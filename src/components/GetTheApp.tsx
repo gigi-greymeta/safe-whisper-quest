@@ -6,8 +6,8 @@ import type { MobileOS } from "@/lib/mobileBrowser";
 // are where plans can be bought, and they protect keys better than a browser tab.
 
 const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=au.com.greymeta.phantom";
-/** Set once the App Store listing exists, e.g. https://apps.apple.com/app/id1234567890 */
-const APP_STORE_URL: string | undefined = import.meta.env.VITE_APP_STORE_URL || undefined;
+/** Phantom Secret Chat on the App Store (no region in the path, so it opens the local store). */
+const APP_STORE_URL = import.meta.env.VITE_APP_STORE_URL || "https://apps.apple.com/app/id6839088645";
 
 interface GetTheAppProps {
   os: MobileOS;

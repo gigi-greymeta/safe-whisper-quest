@@ -12,3 +12,7 @@ verify_jwt = false
 [functions.send-push]
 # Called only by the database trigger, which sends the x-push-secret header.
 verify_jwt = false
+
+[functions.turn-credentials]
+# Called by the app with the publishable key (not a JWT). Hands out 2-hour TURN credentials only.
+verify_jwt = false

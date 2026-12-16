@@ -15,6 +15,7 @@ const END_TEXT: Record<string, string> = {
   timeout: "No answer",
   failed: "Call failed",
   mic: "Microphone unavailable",
+  unreachable: "Couldn't connect. Without a relay server, calls only connect when both phones are on the same Wi-Fi.",
 };
 
 const formatDuration = (ms: number) => {

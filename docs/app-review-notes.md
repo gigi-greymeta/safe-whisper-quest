@@ -27,7 +27,7 @@ Safety features (disclosed here so nothing is hidden):
 4. EXTERNAL SERVICES
 - Supabase: hosts our encrypted message relay, public key directory, vanishing-group storage and abuse reports. It only stores ciphertext for messages.
 - Apple In-App Purchase (StoreKit) for subscriptions.
-- Cloudflare public STUN server, used only to connect voice calls between devices; call audio is encrypted end to end.
+- Cloudflare TURN relay, used only to connect voice calls between devices; call audio is encrypted end to end.
 - Apple Maps, opened only when a user taps "Open in Maps" on a shared pin.
 No AI services, analytics, advertising, tracking or third-party login are used.
 

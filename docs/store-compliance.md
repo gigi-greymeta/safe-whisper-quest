@@ -83,9 +83,8 @@ everything. Don't use in-app codes or allowlists, which break App Store rule 3.1
 - Before release, testers can use Apple Sandbox / TestFlight and Google license testers
   (Play Console → Settings → License testing), and aren't charged.
 
-**App Store link:** once the iOS listing exists, set `VITE_APP_STORE_URL` (for example
-`https://apps.apple.com/app/id1234567890`) in the web build's environment so the "Get the app"
-page links to it. Until then it shows "Coming soon to the App Store".
+**App Store link:** https://apps.apple.com/app/id6839088645 (Phantom Secret Chat, App Store ID
+6839088645). It's the default in `src/components/GetTheApp.tsx`; `VITE_APP_STORE_URL` can override it.
 
 **Store declarations:** purchase data stays with Apple and Google, and the app never sends it to
 the relay. So "Purchase history" is **not collected** in Apple App Privacy or the Play Data
@@ -142,12 +141,11 @@ How it's secured:
 **Deploy:** `supabase db push` applies `20261123000000_vanishing_groups.sql`,
 `20261126010000_vanishing_groups_stay_active.sql` and `20261126020000_vanishing_groups_admins.sql`.
 
-**Call servers:** set `VITE_TURN_URLS`, `VITE_TURN_USERNAME` and `VITE_TURN_CREDENTIAL` in the
-build environment to route every call through a TURN relay, so neither person sees the other's
-IP address. Without TURN, calls use STUN (`VITE_STUN_URLS`, default Cloudflare's public server),
-connect directly, and fail on some strict networks. Name the STUN/TURN provider in the privacy
-policy's call section once chosen. TURN credentials built into the app can be extracted; use a
-provider that issues short-lived credentials before relying on it at scale.
+**Call servers:** calls use Cloudflare Realtime TURN through the `turn-credentials` Edge Function
+(2-hour credentials; secrets `CF_TURN_KEY_ID`, `CF_TURN_API_TOKEN`). With a relay, calls are
+relay-only, so they work on mobile data and hide IPs. Without the secrets the app falls back to
+direct (STUN) connections, which usually need both phones on the same Wi-Fi, and shows
+"Couldn't connect" otherwise. Deploy: `supabase functions deploy turn-credentials --yes`.
 
 **App Review notes for Premium:** say that app disguise changes the home-screen icon to the
 user's choice of Calculator, Notes or Weather (original artwork, not imitating another app), and

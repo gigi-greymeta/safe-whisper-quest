@@ -53,7 +53,7 @@
 
 <h2>6. Network and infrastructure data</h2>
 <p>Our relay runs on Supabase, a cloud database and hosting provider. Like any internet service, Supabase receives your device's IP address and basic request information (such as time and request type) when the app connects, and may keep it in short-lived operational logs for security and reliability. We do not use this information to build profiles or to identify you, and we do not link it to your directory entry. Data may be processed outside Australia, depending on where our Supabase project is hosted.</p>
-<p><strong>Voice calls.</strong> To connect a call through home routers and mobile networks, the app contacts a network-discovery (STUN) or relay (TURN) server run by a service provider, which sees your IP address while the call is set up or relayed but never the call audio, which stays encrypted. When calls are not relayed, the two devices connect directly and each can see the other's IP address. Call setup messages are end-to-end encrypted and travel through our relay like any other message.</p>
+<p><strong>Voice calls.</strong> Calls are relayed through Cloudflare's TURN service so they connect on any network and neither person sees the other's IP address. Cloudflare sees the IP addresses of both phones while a call is relayed, but never the call audio, which stays end-to-end encrypted. If the relay is unavailable, the two phones may connect directly, and each can then see the other's IP address. Call setup messages are end-to-end encrypted and travel through our relay like any other message.</p>
 
 <h2>7. Device permissions</h2>
 <ul>

@@ -21,6 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTier } from "@/hooks/useTier";
 import UnscrambleDialog from "@/components/UnscrambleDialog";
 import { useCall } from "@/contexts/CallContext";
+import { prefetchRelay } from "@/lib/calls/rtc";
 import PinDropDialog from "@/components/PinDropDialog";
 import { wrapPinDrop } from "@/lib/location";
 import VoiceRecorder from "@/components/VoiceRecorder";
@@ -78,6 +79,11 @@ const Chat = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { has } = useTier();
   const { startCall } = useCall();
+  // Get relay credentials ready so a call starts without waiting for them.
+  useEffect(() => {
+    if (has("calls")) prefetchRelay();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const canScramble = has("scrambledMessages");
   const [scramble, setScramble] = useState(() => getScrambleSendPref());
   const [revealed, setRevealed] = useState<Set<string>>(new Set());

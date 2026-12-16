@@ -15,6 +15,33 @@ import type { CallSignal } from "@/contexts/cryptoTypes";
 const SIGNAL_MAX_AGE_MS = 60_000;
 /** Stop ringing if nobody answers. */
 const RING_TIMEOUT_MS = 45_000;
+/** Give up if the two phones haven't connected this long after the call was answered. */
+const CONNECT_TIMEOUT_MS = 25_000;
+
+/**
+ * A page-attached audio element for the other person's voice. iOS won't reliably play
+ * audio from an element that isn't in the page.
+ */
+function remoteAudioElement(): HTMLAudioElement {
+  let el = document.getElementById("phantom-call-audio") as HTMLAudioElement | null;
+  if (!el) {
+    el = document.createElement("audio");
+    el.id = "phantom-call-audio";
+    el.autoplay = true;
+    el.setAttribute("playsinline", "");
+    el.style.display = "none";
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function playRemote(el: HTMLAudioElement) {
+  void el.play().catch(() => {
+    // Blocked until the next tap: try again then.
+    const retry = () => void el.play().catch(() => {});
+    window.addEventListener("pointerdown", retry, { once: true, capture: true });
+  });
+}
 const FILTER_PREF_KEY = "phantom_voice_filter";
 
 export type CallStatus = "idle" | "outgoing" | "incoming" | "connecting" | "connected" | "ended";
@@ -27,7 +54,9 @@ export interface CallState {
   muted: boolean;
   filter: VoiceFilterId;
   /** Shown briefly after a call ends. */
-  endReason: CallSignal["reason"] | "mic" | null;
+  endReason: CallSignal["reason"] | "mic" | "unreachable" | null;
+  /** True when the call goes through the relay server (works on any network, hides IPs). */
+  relayed: boolean;
 }
 
 interface CallContextValue {
@@ -40,7 +69,7 @@ interface CallContextValue {
   setFilter: (id: VoiceFilterId) => void;
 }
 
-const IDLE: CallState = { status: "idle", contactId: null, connectedAt: null, muted: false, filter: "off", endReason: null };
+const IDLE: CallState = { status: "idle", contactId: null, connectedAt: null, muted: false, filter: "off", endReason: null, relayed: false };
 
 const CallContext = createContext<CallContextValue | null>(null);
 
@@ -65,11 +94,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const callIdRef = useRef<string | null>(null);
   const pendingOfferRef = useRef<string | null>(null);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const teardown = useCallback((endReason: CallState["endReason"]) => {
     if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
     ringTimerRef.current = null;
+    if (connectTimerRef.current) clearTimeout(connectTimerRef.current);
+    connectTimerRef.current = null;
     pcRef.current?.close();
     pcRef.current = null;
     micRef.current?.close();
@@ -77,6 +109,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     callIdRef.current = null;
     pendingOfferRef.current = null;
     if (audioRef.current) audioRef.current.srcObject = null;
+    void import("@/lib/calls/rtc").then((m) => m.prefetchRelay());
     setCall((c) => ({ ...c, status: "ended", endReason }));
     setTimeout(() => setCall((c) => (c.status === "ended" ? IDLE : c)), 2000);
   }, []);
@@ -91,29 +124,42 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [sendCallSignal]
   );
 
+  const startConnectTimer = useCallback(
+    (contactId: string) => {
+      if (connectTimerRef.current) clearTimeout(connectTimerRef.current);
+      connectTimerRef.current = setTimeout(() => {
+        if (pcRef.current?.connectionState === "connected") return;
+        signal(contactId, { kind: "end", reason: "failed" });
+        teardown(callRef.current.relayed ? "failed" : "unreachable");
+      }, CONNECT_TIMEOUT_MS);
+    },
+    [signal, teardown]
+  );
+
   /** Set up the connection with the (filtered) mic attached. */
   const preparePeer = useCallback(
     async (contactId: string, filter: VoiceFilterId) => {
       // Filters are Premium; anyone else sends their normal voice.
+      // The microphone and audio engine start first, while the tap still counts (iOS).
       const mic = await openFilteredMic(hasFeature(getTier(), "voiceFilter") ? filter : "off");
       micRef.current = mic;
-      const pc = createPeerConnection();
+      const { pc, relayed } = await createPeerConnection();
       pcRef.current = pc;
+      setCall((c) => ({ ...c, relayed }));
       mic.stream.getTracks().forEach((t) => pc.addTrack(t, mic.stream));
       pc.ontrack = (e) => {
-        if (!audioRef.current) {
-          audioRef.current = new Audio();
-          audioRef.current.autoplay = true;
-        }
-        audioRef.current.srcObject = e.streams[0];
-        void audioRef.current.play().catch(() => {});
+        const el = remoteAudioElement();
+        audioRef.current = el;
+        el.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+        playRemote(el);
       };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === "connected") {
+          if (connectTimerRef.current) clearTimeout(connectTimerRef.current);
           setCall((c) => (c.status === "connected" ? c : { ...c, status: "connected", connectedAt: Date.now() }));
         } else if (pc.connectionState === "failed") {
           signal(contactId, { kind: "end", reason: "failed" });
-          teardown("failed");
+          teardown(relayed ? "failed" : "unreachable");
         }
       };
       return pc;
@@ -159,12 +205,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       await waitForIceGathering(pc);
       if (!pcRef.current) return;
       signal(contactId, { kind: "answer", sdp: pc.localDescription?.sdp });
+      startConnectTimer(contactId);
     } catch (e) {
       console.error("[call] accept failed", e);
       signal(contactId, { kind: "end", reason: "failed" });
       teardown("mic");
     }
-  }, [preparePeer, signal, teardown]);
+  }, [preparePeer, signal, teardown, startConnectTimer]);
 
   const decline = useCallback(() => {
     const { contactId } = callRef.current;
@@ -220,6 +267,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       if (s.kind === "answer" && current.status === "outgoing" && s.sdp) {
         if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
         setCall((c) => ({ ...c, status: "connecting" }));
+        startConnectTimer(contactId);
         void pcRef.current?.setRemoteDescription({ type: "answer", sdp: s.sdp }).catch((e) => {
           console.error("[call] bad answer", e);
           teardown("failed");
@@ -228,7 +276,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         teardown(s.reason ?? "hangup");
       }
     });
-  }, [onCallSignal, sendCallSignal, teardown]);
+  }, [onCallSignal, sendCallSignal, teardown, startConnectTimer]);
 
   return (
     <CallContext.Provider value={{ call, startCall, accept, decline, hangUp, toggleMute, setFilter }}>
